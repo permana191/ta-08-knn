@@ -1,4 +1,4 @@
-# EXO-KNN // Klasifikasi Kelayakan Huni Eksoplanet (TA-10)
+# EXO-KNN // Klasifikasi Kelayakan Huni Eksoplanet (TA-08)
 
 Aplikasi web interaktif & pipeline Machine Learning **K-Nearest Neighbors (KNN)** untuk mengklasifikasikan zona layak huni eksoplanet berdasarkan parameter astrofisika dari katalog **Planetary Habitability Laboratory (PHL-HEC / Kaggle)**.
 
