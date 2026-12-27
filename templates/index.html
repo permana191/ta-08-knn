@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EXO-KNN // Klasifikasi Kelayakan Huni Eksoplanet (TA-10)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- MAIN LEFT/CENTER WORKSPACE -->
+    <main class="main-stage">
+      <header class="top-header">
+        <div>
+          <h1 class="page-title">EXO-KNN // Planetary Habitability Classifier</h1>
+          <p class="page-subtitle">Implementasi Algoritma K-Nearest Neighbors pada Katalog Eksoplanet PHL-HEC (Kaggle) — Modul 10</p>
+        </div>
+        <div class="header-pills">
+          <div class="tele-pill"><i class="fa-solid fa-compass-drafting"></i> Metric: <span>Euclidean (L2)</span></div>
+          <div class="tele-pill"><i class="fa-solid fa-layer-group"></i> Optimal K: <span>K = {{ artifact.metadata.optimal_k }}</span></div>
+          <div class="tele-pill"><i class="fa-solid fa-bullseye"></i> Accuracy: <span>{{ artifact.evaluation.accuracy }}%</span></div>
+        </div>
+      </header>
+
+      <!-- TAB 1: DASHBOARD RINGKASAN -->
+      <section id="tab-overview" class="tab-panel active">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-icon cyan"><i class="fa-solid fa-bullseye"></i></div>
+            <div class="kpi-label">Test Accuracy (K = {{ artifact.metadata.optimal_k }})</div>
+            <div class="kpi-value">{{ artifact.evaluation.accuracy }}%</div>
+            <div class="kpi-note">Dari {{ artifact.metadata.test_records }} sampel data uji (20%)</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon emerald"><i class="fa-solid fa-chart-line"></i></div>
+            <div class="kpi-label">Weighted F1-Score</div>
+            <div class="kpi-value">{{ artifact.evaluation.f1_score }}%</div>
+            <div class="kpi-note">Precision {{ artifact.evaluation.precision }}% • Recall {{ artifact.evaluation.recall }}%</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon violet"><i class="fa-solid fa-satellite"></i></div>
+            <div class="kpi-label">Total Katalog Eksoplanet</div>
+            <div class="kpi-value">{{ artifact.metadata.total_records }}</div>
+            <div class="kpi-note">9 Fitur Astrofisika & 3 Kelas Zona Huni</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-icon amber"><i class="fa-solid fa-triangle-exclamation"></i></div>
+            <div class="kpi-label">Minimum Error Rate</div>
+            <div class="kpi-value">0.83%</div>
+            <div class="kpi-note">Hanya 2 misklasifikasi pada K = 3</div>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="glass-card">
+            <div class="card-header">
+              <div class="card-title"><i class="fa-solid fa-wave-square"></i> Kurva Elbow: Error Rate vs Nilai K (1–40)</div>
+              <span class="badge-tag">Optimal K = 3</span>
+            </div>
+            <div class="chart-box">
+              <canvas id="overviewElbowChart"></canvas>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <div class="card-header">
+              <div class="card-title"><i class="fa-solid fa-chart-pie"></i> Distribusi Kelas Zona Layak Huni</div>
+              <span class="badge-tag">Stratified 80:20</span>
+            </div>
+            <div class="chart-box">
+              <canvas id="classDistChart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-flask"></i> Hasil Simulasi Kandidat Eksoplanet Baru (Dummy Data TA-10)</div>
+            <span class="badge-tag">Real-Time Inference</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Nama Kandidat Eksoplanet</th>
+                  <th>Radius (R⊕)</th>
+                  <th>Eq. Temp (K)</th>
+                  <th>Insolation (S⊕)</th>
+                  <th>ESI Score</th>
+                  <th>Hasil Prediksi KNN (K=3)</th>
+                  <th>Keyakinan Voting</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for sim in artifact.dummy_simulations %}
+                <tr>
+                  <td><strong>{{ sim.name }}</strong></td>
+                  <td>{{ sim.input.Planet_Radius_Earth }}</td>
+                  <td>{{ sim.input.Equilibrium_Temp_K }} K</td>
+                  <td>{{ sim.input.Insolation_Flux_Earth }}</td>
+                  <td>{{ sim.input.Earth_Similarity_Index }}</td>
+                  <td>
+                    <span class="class-pill pill-{{ sim.predicted_class }}">{{ sim.predicted_label }}</span>
+                  </td>
+                  <td><strong>{{ sim.probabilities[sim.predicted_label] }}%</strong></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: SIMULATOR PREDIKSI INTERAKTIF -->
+      <section id="tab-simulator" class="tab-panel">
+        <div class="grid-2">
+          <div class="glass-card">
+            <div class="card-header">
+              <div class="card-title"><i class="fa-solid fa-sliders"></i> Parameter Astrofisika Eksoplanet</div>
+              <span class="badge-tag">StandardScaler Active</span>
+            </div>
+
+            <div class="preset-bar">
+              <button type="button" class="preset-btn" onclick="applyPreset('kepler442b')"><i class="fa-solid fa-earth-americas"></i> Kepler-442b (Conservative HZ)</button>
+              <button type="button" class="preset-btn" onclick="applyPreset('trappist1e')"><i class="fa-solid fa-planet-ringed"></i> TRAPPIST-1e (Earth Twin)</button>
+              <button type="button" class="preset-btn" onclick="applyPreset('proxima_b')"><i class="fa-solid fa-sun"></i> Proxima Centauri b (Optimistic)</button>
+              <button type="button" class="preset-btn" onclick="applyPreset('hd189733b')"><i class="fa-solid fa-fire"></i> HD 189733b (Hot Jupiter)</button>
+            </div>
+
+            <form id="predictForm">
+              <div class="form-grid">
+                {% for idx in range(artifact.feature_columns|length) %}
+                {% set col = artifact.feature_columns[idx] %}
+                {% set lbl = artifact.feature_labels[idx] %}
+                {% set rng = artifact.feature_ranges[col] %}
+                <div class="input-group">
+                  <label for="{{ col }}">{{ lbl }}</label>
+                  <input
+                    type="number"
+                    step="any"
+                    id="{{ col }}"
+                    name="{{ col }}"
+                    value="{{ artifact.dummy_simulations[0].input[col] }}"
+                    required
+                  />
+                </div>
+                {% endfor %}
+              </div>
+
+              <div class="k-slider-box">
+                <div>
+                  <div style="font-size:0.82rem; font-weight:700;">Jumlah Tetangga Terdekat (Parameter K)</div>
+                  <div style="font-size:0.73rem; color:var(--text-secondary);">Default optimal: K = 3 (Ganjil menghindari seri voting)</div>
+                </div>
+                <input type="range" id="kSlider" min="1" max="39" step="2" value="3" oninput="document.getElementById('kDisplay').textContent = this.value" />
+                <div style="font-family:'JetBrains Mono',monospace; font-size:1.1rem; font-weight:800; color:var(--accent-cyan); min-width:52px; text-align:right;">
+                  K=<span id="kDisplay">3</span>
+                </div>
+              </div>
+
+              <button type="submit" class="btn-primary">
+                <i class="fa-solid fa-rocket"></i> Jalankan Klasifikasi Euclidean KNN
+              </button>
+            </form>
+          </div>
+
+          <div class="glass-card">
+            <div class="card-header">
+              <div class="card-title"><i class="fa-solid fa-microchip"></i> Hasil Klasifikasi & Probabilitas Voting</div>
+              <span class="badge-tag" id="simKBadge">K = 3</span>
+            </div>
+
+            <div id="resultHero" class="result-hero">
+              <div style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-secondary); font-weight:700;">Prediksi Kelas Kelayakan Huni</div>
+              <div id="resClassLabel" class="res-class">Conservative Habitable</div>
+              <div id="resConfidenceText" style="font-size:0.84rem; color:var(--text-primary);">Mayoritas 3 dari 3 tetangga terdekat (100% voting)</div>
+
+              <div class="prob-bars" id="probBarsContainer"></div>
+            </div>
+
+            <div class="card-header" style="margin-top:16px; margin-bottom:10px;">
+              <div class="card-title" style="font-size:0.92rem;"><i class="fa-solid fa-people-arrows"></i> K-Tetangga Terdekat (Euclidean Distance)</div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>ID Latih</th>
+                    <th>Jarak (d)</th>
+                    <th>Kelas Tetangga</th>
+                    <th>Temp (K)</th>
+                    <th>ESI</th>
+                  </tr>
+                </thead>
+                <tbody id="neighborsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: EKSPERIMEN NILAI K (1-40) -->
+      <section id="tab-ksearch" class="tab-panel">
+        <div class="glass-card" style="margin-bottom:20px;">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-magnifying-glass-chart"></i> Eksperimen Pencarian Nilai K Optimal (K = 1 hingga 40)</div>
+            <span class="badge-tag">Elbow Method for Error Rate</span>
+          </div>
+          <p style="font-size:0.86rem; color:var(--text-secondary); margin-bottom:16px;">
+            Sesuai langkah pengerjaan TA-10 Modul 10, model diuji pada seluruh rentang <strong>K = 1 sampai 40</strong> menggunakan metrik <em>Euclidean Distance</em>. Nilai <strong>K = 3</strong> dipilih karena menghasilkan <strong>Error Rate terendah (0.83%)</strong> sekaligus menjadi bilangan ganjil terkecil yang stabil terhadap noise tanpa mengalami <em>underfitting</em> seperti pada K &ge; 15 (error naik hingga 3.33%).
+          </p>
+          <div class="chart-box" style="height:360px;">
+            <canvas id="fullElbowChart"></canvas>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-table-list"></i> Log Komparasi Error Rate & Akurasi per Nilai K</div>
+          </div>
+          <div class="table-wrap" style="max-height:320px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Parameter K</th>
+                  <th>Error Rate (%)</th>
+                  <th>Test Accuracy (%)</th>
+                  <th>Status Bias-Variance</th>
+                </tr>
+              </thead>
+              <tbody id="kLogTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: EVALUASI MODEL & CONFUSION MATRIX -->
+      <section id="tab-evaluation" class="tab-panel">
+        <div class="grid-equal">
+          <div class="glass-card">
+            <div class="card-header">
+              <div class="card-title"><i class="fa-solid fa-border-all"></i> Confusion Matrix (240 Data Uji)</div>
+              <span class="badge-tag">K = 3 • Euclidean</span>
+            </div>
+            <div class="table-wrap" style="margin-top:12px;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Aktual \ Prediksi</th>
+                    <th>Non-Habitable</th>
+                    <th>Optimistic HZ</th>
+                    <th>Conservative HZ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Non-Habitable (144)</strong></td>
+                    <td style="background:rgba(16,185,129,0.22); font-weight:800; color:#6ee7b7;">143</td>
+                    <td>1</td>
+                    <td>0</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Optimistic HZ (60)</strong></td>
+                    <td>0</td>
+                    <td style="background:rgba(16,185,129,0.22); font-weight:800; color:#6ee7b7;">60</td>
+                    <td>0</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Conservative HZ (36)</strong></td>
+                    <td>0</td>
+                    <td>1</td>
+                    <td style="background:rgba(16,185,129,0.22); font-weight:800; color:#6ee7b7;">35</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p style="font-size:0.83rem; color:var(--text-secondary); margin-top:14px;">
+              <strong>Analisis Bias Kelas:</strong> Model tidak mengalami bias terhadap kelas mayoritas (<em>Non-Habitable</em>). Kelas minoritas <em>Optimistic Habitable</em> memperoleh <strong>Recall 100.0%</strong> (60/60 tepat), dan <em>Conservative Habitable</em> mencapai <strong>Precision 100.0%</strong> serta <strong>Recall 97.22%</strong> (35/36 tepat).
+            </p>
+          </div>
+
+          <div class="glass-card">
+            <div class="card-header">
+              <div class="card-title"><i class="fa-solid fa-clipboard-check"></i> Classification Report Lengkap</div>
+              <span class="badge-tag">Scikit-Learn Metrics</span>
+            </div>
+            <div class="table-wrap" style="margin-top:12px;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Kelas Target</th>
+                    <th>Precision</th>
+                    <th>Recall</th>
+                    <th>F1-Score</th>
+                    <th>Support</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><span class="class-pill pill-0">Non-Habitable</span></td>
+                    <td>100.00%</td>
+                    <td>99.31%</td>
+                    <td>99.65%</td>
+                    <td>144</td>
+                  </tr>
+                  <tr>
+                    <td><span class="class-pill pill-1">Optimistic Habitable</span></td>
+                    <td>96.77%</td>
+                    <td>100.00%</td>
+                    <td>98.36%</td>
+                    <td>60</td>
+                  </tr>
+                  <tr>
+                    <td><span class="class-pill pill-2">Conservative Habitable</span></td>
+                    <td>100.00%</td>
+                    <td>97.22%</td>
+                    <td>98.59%</td>
+                    <td>36</td>
+                  </tr>
+                  <tr style="background:rgba(56,189,248,0.08); font-weight:700;">
+                    <td>Weighted Average</td>
+                    <td>99.19%</td>
+                    <td>99.17%</td>
+                    <td>99.17%</td>
+                    <td>240</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: EKSPLORASI DATASET & PREPROCESSING -->
+      <section id="tab-dataset" class="tab-panel">
+        <div class="glass-card" style="margin-bottom:20px;">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-scale-balanced"></i> Pencegahan Data Leakage & StandardScaler Z-Score</div>
+            <span class="badge-tag">Train-Test Split 80:20</span>
+          </div>
+          <p style="font-size:0.86rem; color:var(--text-secondary);">
+            Fitur <code>Stellar_Effective_Temp_K</code> memiliki rentang ribuan Kelvin (2.600 – 7.200 K), sedangkan <code>Earth_Similarity_Index</code> hanya berada di rentang <code>0.12 – 0.96</code>. Tanpa normalisasi, fitur suhu bintang akan mendominasi rumus jarak Euclidean. Oleh karena itu, dataset dibagi terlebih dahulu (<strong>960 Train / 240 Test</strong>), lalu <code>StandardScaler</code> di-<em>fit</em> hanya pada data latih: $z = rac{x - \mu_{	ext{train}}}{\sigma_{	ext{train}}}$.
+          </p>
+        </div>
+
+        <div class="glass-card">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-database"></i> Sampel 25 Baris Pertama Dataset Katalog Eksoplanet</div>
+            <span class="badge-tag">1.200 Records Total</span>
+          </div>
+          <div class="table-wrap" style="max-height:420px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Radius (R⊕)</th>
+                  <th>Mass (M⊕)</th>
+                  <th>Eq Temp (K)</th>
+                  <th>Insolation (S⊕)</th>
+                  <th>Star Temp (K)</th>
+                  <th>Period (d)</th>
+                  <th>Density</th>
+                  <th>Esc Vel</th>
+                  <th>ESI</th>
+                  <th>Kelas</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in artifact.sample_dataset %}
+                <tr>
+                  <td>{{ loop.index }}</td>
+                  <td>{{ row.Planet_Radius_Earth }}</td>
+                  <td>{{ row.Planet_Mass_Earth }}</td>
+                  <td>{{ row.Equilibrium_Temp_K }}</td>
+                  <td>{{ row.Insolation_Flux_Earth }}</td>
+                  <td>{{ row.Stellar_Effective_Temp_K }}</td>
+                  <td>{{ row.Orbital_Period_Days }}</td>
+                  <td>{{ row.Bulk_Density_gcc }}</td>
+                  <td>{{ row.Escape_Velocity_kms }}</td>
+                  <td><strong>{{ row.Earth_Similarity_Index }}</strong></td>
+                  <td><span class="class-pill pill-{{ row.Habitability_Class }}">{{ artifact.class_names[row.Habitability_Class] }}</span></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: GALERI GRAFIK LAPORAN (PLAIN WHITE CHARTS + MODAL) -->
+      <section id="tab-gallery" class="tab-panel">
+        <div class="glass-card" style="margin-bottom:20px;">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-images"></i> Galeri Grafik Berlatar Putih untuk Laporan PDF TA-10</div>
+            <span class="badge-tag">Klik Grafik untuk Perbesar</span>
+          </div>
+          <p style="font-size:0.85rem; color:var(--text-secondary);">
+            Seluruh grafik di bawah ini dirender dengan latar belakang putih bersih (300 DPI) agar siap langsung disisipkan ke dalam dokumen laporan praktikum TA-10 tanpa menguras tinta cetak. Klik gambar mana saja untuk membuka pratinjau penuh.
+          </p>
+        </div>
+
+        <div class="gallery-grid">
+          <div class="gallery-card" onclick="openLightbox('{{ url_for('static', filename='images/elbow_error_rate.png') }}', 'Gambar 1. Eksperimen Nilai K Optimal (1 - 40): Error Rate vs Jumlah Tetangga (K)')">
+            <div class="gallery-img-frame">
+              <img src="{{ url_for('static', filename='images/elbow_error_rate.png') }}" alt="Elbow Error Rate" />
+            </div>
+            <div class="gallery-caption">
+              <h4>1. Kurva Elbow Error Rate (K=1..40)</h4>
+              <span><i class="fa-solid fa-expand"></i> Perbesar</span>
+            </div>
+          </div>
+
+          <div class="gallery-card" onclick="openLightbox('{{ url_for('static', filename='images/confusion_matrix.png') }}', 'Gambar 2. Confusion Matrix Model KNN Final (K = 3, Euclidean Distance)')">
+            <div class="gallery-img-frame">
+              <img src="{{ url_for('static', filename='images/confusion_matrix.png') }}" alt="Confusion Matrix" />
+            </div>
+            <div class="gallery-caption">
+              <h4>2. Confusion Matrix Final (K = 3)</h4>
+              <span><i class="fa-solid fa-expand"></i> Perbesar</span>
+            </div>
+          </div>
+
+          <div class="gallery-card" onclick="openLightbox('{{ url_for('static', filename='images/feature_scatter.png') }}', 'Gambar 3. Sebaran Ruang Fitur: Equilibrium Temperature (K) vs Earth Similarity Index (ESI)')">
+            <div class="gallery-img-frame">
+              <img src="{{ url_for('static', filename='images/feature_scatter.png') }}" alt="Feature Scatter" />
+            </div>
+            <div class="gallery-caption">
+              <h4>3. Sebaran Ruang Fitur Astrofisika</h4>
+              <span><i class="fa-solid fa-expand"></i> Perbesar</span>
+            </div>
+          </div>
+
+          <div class="gallery-card" onclick="openLightbox('{{ url_for('static', filename='images/scaling_comparison.png') }}', 'Gambar 4. Perbandingan Distribusi Skala Fitur Sebelum & Sesudah StandardScaler')">
+            <div class="gallery-img-frame">
+              <img src="{{ url_for('static', filename='images/scaling_comparison.png') }}" alt="StandardScaler Comparison" />
+            </div>
+            <div class="gallery-caption">
+              <h4>4. Komparasi StandardScaler Z-Score</h4>
+              <span><i class="fa-solid fa-expand"></i> Perbesar</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- RIGHT-SIDE SIDEBAR NAVIGATION -->
+    <aside class="right-sidebar">
+      <div>
+        <div class="brand-box">
+          <div class="brand-badge"><span class="pulse-dot"></span> MODUL 10 • KNN ENGINE</div>
+          <div class="brand-title">EXO-KNN LABS</div>
+          <div class="brand-sub">Astrobiology & Exoplanet Habitability</div>
+        </div>
+
+        <div class="nav-label">Menu Navigasi Sistem</div>
+        <nav class="nav-menu">
+          <button class="nav-btn active" data-tab="tab-overview" onclick="switchTab(this, 'tab-overview')">
+            <i class="fa-solid fa-chart-network"></i>
+            <span>1. Ringkasan Eksekutif</span>
+          </button>
+          <button class="nav-btn" data-tab="tab-simulator" onclick="switchTab(this, 'tab-simulator')">
+            <i class="fa-solid fa-wand-magic-sparkles"></i>
+            <span>2. Simulator Prediksi KNN</span>
+          </button>
+          <button class="nav-btn" data-tab="tab-ksearch" onclick="switchTab(this, 'tab-ksearch')">
+            <i class="fa-solid fa-chart-line"></i>
+            <span>3. Eksperimen K (1–40)</span>
+          </button>
+          <button class="nav-btn" data-tab="tab-evaluation" onclick="switchTab(this, 'tab-evaluation')">
+            <i class="fa-solid fa-bullseye"></i>
+            <span>4. Evaluasi & Matrix</span>
+          </button>
+          <button class="nav-btn" data-tab="tab-dataset" onclick="switchTab(this, 'tab-dataset')">
+            <i class="fa-solid fa-table"></i>
+            <span>5. Dataset & Scaling</span>
+          </button>
+          <button class="nav-btn" data-tab="tab-gallery" onclick="switchTab(this, 'tab-gallery')">
+            <i class="fa-solid fa-file-image"></i>
+            <span>6. Galeri Grafik Laporan</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="student-card">
+        <div class="st-name">Sigit Miraj Permana</div>
+        <div class="st-meta">NIM: 301240037 • TI Kelas 5B</div>
+        <div class="st-meta">FTI Universitas Bale Bandung</div>
+        <div class="st-pill"><i class="fa-solid fa-check-circle"></i> Vercel Serverless Ready</div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- LIGHTBOX PREVIEW MODAL -->
+  <div id="lightboxModal" class="modal-backdrop" onclick="closeLightbox(event)">
+    <div class="modal-box" onclick="event.stopPropagation()">
+      <button class="modal-close" onclick="closeLightbox()">&times;</button>
+      <h3 id="modalTitle" style="font-size:1rem; font-weight:700; color:#ffffff; padding-right:36px;">Pratinjau Grafik</h3>
+      <div class="modal-white-sheet">
+        <img id="modalImage" src="" alt="Preview Grafik Laporan" />
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.INITIAL_ARTIFACT = {{ artifact | tojson }};
+  </script>
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
